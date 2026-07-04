@@ -1,0 +1,57 @@
+version: "3.9"
+
+services:
+
+  # PostgreSQL database
+  postgres:
+    image: postgres:15
+    container_name: finance_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: financedb
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  # Redis - used as Celery broker and result backend
+  redis:
+    image: redis:7
+    container_name: finance_redis
+    ports:
+      - "6379:6379"
+
+  # FastAPI app
+  api:
+    build: .
+    container_name: finance_api
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/financedb
+      REDIS_URL: redis://redis:6379/0
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+    volumes:
+      - ./uploads:/app/uploads   # share uploads folder between api and worker
+    depends_on:
+      - postgres
+      - redis
+
+  # Celery worker
+  celery_worker:
+    build: .
+    container_name: finance_celery
+    command: celery -A app.worker.celery_worker.celery_app worker --loglevel=info
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/financedb
+      REDIS_URL: redis://redis:6379/0
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+    volumes:
+      - ./uploads:/app/uploads   # same uploads folder
+    depends_on:
+      - postgres
+      - redis
+
+volumes:
+  postgres_data:
